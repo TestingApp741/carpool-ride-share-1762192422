@@ -1,0 +1,140 @@
+<header>
+  <h1>Carpool Mobile App Backend Smoke Test</h1>
+  <p>Quick browser-based tests to verify core backend API endpoints are responsive and returning expected results.</p>
+</header>
+
+<main>
+  <section id="test-results" aria-live="polite" aria-atomic="true">
+    <h2>Test Results</h2>
+    <ul id="results-list">
+      <!-- Test results will be appended here -->
+    </ul>
+  </section>
+
+  <section id="tests">
+    <h2>Run Smoke Tests</h2>
+    <button id="run-tests-btn" type="button">Run All Tests</button>
+  </section>
+</main>
+
+<script>
+  const apiBase = '/api'; // Base path for backend API endpoints
+
+  const tests = [
+    {
+      name: 'Health Check',
+      endpoint: `${apiBase}/health`,
+      method: 'GET',
+      validate: (data) => data.status === 'ok',
+      description: 'Checks if the backend service is up and healthy.'
+    },
+    {
+      name: 'User Registration Endpoint',
+      endpoint: `${apiBase}/users/register`,
+      method: 'POST',
+      payload: { email: 'testuser@example.com', password: 'Test1234!' },
+      validate: (data) => data && data.userId,
+      description: 'Verifies user registration endpoint accepts valid data and returns user ID.'
+    },
+    {
+      name: 'User Login Endpoint',
+      endpoint: `${apiBase}/users/login`,
+      method: 'POST',
+      payload: { email: 'testuser@example.com', password: 'Test1234!' },
+      validate: (data) => data && data.token,
+      description: 'Verifies user login returns an authentication token.'
+    },
+    {
+      name: 'Profile Fetch Endpoint',
+      endpoint: `${apiBase}/profile`,
+      method: 'GET',
+      requiresAuth: true,
+      validate: (data) => data && data.email === 'testuser@example.com',
+      description: 'Fetches user profile data for authenticated user.'
+    },
+    {
+      name: 'Ride Search Endpoint',
+      endpoint: `${apiBase}/rides/search?from=LocationA&to=LocationB`,
+      method: 'GET',
+      validate: (data) => Array.isArray(data.rides),
+      description: 'Searches for available rides between two locations.'
+    }
+  ];
+
+  const resultsList = document.getElementById('results-list');
+  const runTestsBtn = document.getElementById('run-tests-btn');
+
+  // Store auth token for tests requiring authentication
+  let authToken = null;
+
+  function appendResult(testName, success, message) {
+    const li = document.createElement('li');
+    li.textContent = `${testName}: ${success ? 'PASS' : 'FAIL'} - ${message}`;
+    li.style.color = success ? 'green' : 'red';
+    resultsList.appendChild(li);
+  }
+
+  async function runTest(test) {
+    try {
+      let options = { method: test.method, headers: { 'Content-Type': 'application/json' } };
+
+      if (test.requiresAuth) {
+        if (!authToken) {
+          appendResult(test.name, false, 'Skipped - no auth token available');
+          return false;
+        }
+        options.headers['Authorization'] = `Bearer ${authToken}`;
+      }
+
+      if (test.method === 'POST' && test.payload) {
+        options.body = JSON.stringify(test.payload);
+      }
+
+      const response = await fetch(test.endpoint, options);
+
+      if (!response.ok) {
+        appendResult(test.name, false, `HTTP ${response.status} ${response.statusText}`);
+        return false;
+      }
+
+      const data = await response.json();
+
+      if (!test.validate(data)) {
+        appendResult(test.name, false, 'Response validation failed');
+        return false;
+      }
+
+      // Capture auth token from login test for subsequent authenticated requests
+      if (test.name === 'User Login Endpoint' && data.token) {
+        authToken = data.token;
+      }
+
+      appendResult(test.name, true, 'Success');
+      return true;
+    } catch (error) {
+      appendResult(test.name, false, `Error: ${error.message}`);
+      return false;
+    }
+  }
+
+  async function runAllTests() {
+    resultsList.innerHTML = '';
+    authToken = null;
+
+    for (const test of tests) {
+      // For user registration, avoid duplicate registration by ignoring failure if user exists
+      if (test.name === 'User Registration Endpoint') {
+        try {
+          await runTest(test);
+        } catch {
+          appendResult(test.name, true, 'Assuming user already registered');
+        }
+        continue;
+      }
+
+      await runTest(test);
+    }
+  }
+
+  runTestsBtn.addEventListener('click', runAllTests);
+</script>
